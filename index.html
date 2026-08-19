@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Orbit · Body Tracker</title>
+
+<meta name="theme-color" content="#0e1113">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Orbit">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' fill='%230e1113'/%3E%3Ccircle cx='90' cy='90' r='52' fill='none' stroke='%2335e0a1' stroke-width='6'/%3E%3Ccircle cx='90' cy='38' r='11' fill='%2335e0a1'/%3E%3C/svg%3E">
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0e1113; --panel:#161a1d; --panel2:#1b2124; --line:#252d31;
+    --ink:#e9eef0; --ink2:#98a4a9; --ink3:#5b676c;
+    --actual:#35e0a1; --proj:#54666e; --fat:#f0a53c; --lean:#6fb6ff;
+    --good:#35e0a1; --watch:#f0a53c; --target:#7d6bd6;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{background:var(--bg);-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;
+       overscroll-behavior-y:none}
+  .wrap{max-width:920px;margin:0 auto;
+        padding:calc(26px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right))
+                calc(60px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left))}
+  .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--ink3);margin:0 0 4px}
+  h1{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0 0 22px}
+  h1 .dot{color:var(--actual)}
+
+  .readout{display:flex;flex-wrap:wrap;gap:14px 34px;align-items:flex-end;padding:20px 22px;background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-bottom:16px}
+  .big{display:flex;flex-direction:column;gap:3px}
+  .big .lbl{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink3)}
+  .big .val{font-family:var(--mono);font-size:32px;font-weight:600;line-height:1;letter-spacing:-.02em}
+  .big .val.sm{font-size:22px;font-weight:500;color:var(--ink2)}
+  .big .sub{font-size:11.5px;color:var(--ink3)}
+  .pos{color:var(--actual)} .neg{color:var(--watch)}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 18px 14px;margin-bottom:16px}
+  .panel h2{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);font-weight:500;margin:0 0 14px}
+  .chartbox{position:relative;height:300px}
+  .chartbox.short{height:240px}
+
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:14px 15px}
+  .card .k{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3);margin-bottom:7px}
+  .card .v{font-family:var(--mono);font-size:19px;font-weight:600;letter-spacing:-.01em}
+  .card .n{font-size:11.5px;color:var(--ink2);margin-top:6px;line-height:1.5}
+  .card.flag{border-color:rgba(240,165,60,.42)}
+  .card.flag .v{color:var(--watch)}
+
+  .tscroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+  th{text-align:right;font-weight:500;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink3);padding:0 0 9px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  td{text-align:right;padding:9px 0;border-bottom:1px solid rgba(37,45,49,.6);color:var(--ink2)}
+  td.w{color:var(--ink);font-weight:600}
+  tr:last-child td{border-bottom:none}
+  th+th,td+td{padding-left:14px}
+  .del{background:none;border:1px solid var(--line);color:var(--ink3);font-family:var(--mono);font-size:10px;border-radius:6px;padding:3px 7px;cursor:pointer}
+  .del:hover{color:var(--watch);border-color:rgba(240,165,60,.42)}
+
+  .form-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+  .field{display:flex;flex-direction:column;gap:6px;flex:1 1 130px;min-width:120px}
+  .field label{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink3)}
+  input{background:var(--bg);border:1px solid var(--line);border-radius:9px;color:var(--ink);font-family:var(--mono);font-size:16px;padding:10px 11px;width:100%;-webkit-appearance:none}
+  input:focus,.btn:focus,.del:focus{outline:2px solid var(--actual);outline-offset:2px}
+  input.atm{text-align:right;letter-spacing:.02em}
+  input.atm.empty{color:var(--ink3)}
+  .btn{background:var(--actual);color:#08110d;border:none;border-radius:9px;font-family:var(--sans);font-size:14px;font-weight:600;padding:12px 18px;cursor:pointer;-webkit-appearance:none}
+  .btn:hover{filter:brightness(1.08)}
+  .btnghost{background:none;border:1px solid var(--line);color:var(--ink2);border-radius:9px;font-family:var(--sans);font-size:13px;padding:10px 14px;cursor:pointer}
+  .btnghost:hover{border-color:var(--ink3);color:var(--ink)}
+  .formnote{font-size:11.5px;color:var(--ink3);margin:12px 0 0;line-height:1.55}
+  .caveat{font-size:12px;color:var(--ink3);line-height:1.6;margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+
+  @media (max-width:600px){
+    .big .val{font-size:27px}
+    .readout{gap:12px 22px}
+    .chartbox{height:250px}
+    .chartbox.short{height:210px}
+  }
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Orbit</p>
+  <h1>Body Tracker <span class="dot">·</span> tirzepatide phase</h1>
+
+  <div class="readout" id="readout"></div>
+
+  <div class="panel">
+    <h2>Add a reading</h2>
+    <div class="form-row">
+      <div class="field"><label for="fDate">Date</label><input type="date" id="fDate"></div>
+      <div class="field"><label for="fW">Weight (lb)</label><input type="text" class="atm empty" id="fW" inputmode="numeric" autocomplete="off" value="0.0"></div>
+      <div class="field"><label for="fBF">Body fat % <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input type="text" class="atm empty" id="fBF" inputmode="numeric" autocomplete="off" value="0.0"></div>
+      <button class="btn" id="fAdd">Save reading</button>
+    </div>
+    <p class="formnote" id="formNote">Type digits only — the decimal places itself, ATM-style. 2745 becomes 274.5. Readings save to this phone's browser storage; same-date entries overwrite.</p>
+    <div class="form-row" style="margin-top:14px">
+      <button class="btnghost" id="fExport">Export JSON</button>
+      <button class="btnghost" id="fImport">Import JSON</button>
+    </div>
+    <textarea id="ioBox" style="display:none;width:100%;margin-top:12px;min-height:120px;background:var(--bg);border:1px solid var(--line);border-radius:9px;color:var(--ink);font-family:var(--mono);font-size:12px;padding:10px"></textarea>
+  </div>
+
+  <div class="panel">
+    <h2>Log</h2>
+    <div class="tscroll"><table id="logTable"></table></div>
+  </div>
+
+  <div class="panel">
+    <h2>Weight vs. projection</h2>
+    <div class="chartbox"><canvas id="wChart"></canvas></div>
+  </div>
+
+  <div class="panel">
+    <h2>Fat mass vs. lean mass</h2>
+    <div class="chartbox short"><canvas id="cChart"></canvas></div>
+  </div>
+
+  <div class="cards" id="cards"></div>
+
+  <p class="caveat">Bioimpedance body-fat numbers drift with hydration, meals, and time of day. Weight is the daily signal; anything derived from body-fat % is a multi-week trend, not a daily verdict. Projection is the trial-derived strong-responder curve from a 308 lb / mid-May 2026 start (plateau modeled at 228 lb). 235 lb target line shown.</p>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ── constants ──────────────────────────────────────────────
+  var START = new Date(2026,4,16);             // 2026-05-16, journey anchor
+  var HEIGHT_IN = 71;                          // 5'11"
+  var PEAK = 308.0;
+  var TARGET = 235;
+  var PLATEAU = 228, DELTA = 80, TAU_WK = 25;  // proj: 228 + 80·e^(−wk/25)
+  var STORE_KEY = "orbit-wt-entries";
+  var BASE_KEY  = "orbit-wt-baseline";
+  var PROJ_DAYS = 560;
+
+  // ── seeded log (screenshot-extracted + anchors) ────────────
+  var SEED = [
+    {date:"2026-05-16", w:308.0, bf:null},
+    {date:"2026-05-21", w:297.0, bf:42.0},
+    {date:"2026-06-21", w:284.2, bf:40.9},
+    {date:"2026-07-01", w:281.7, bf:null},
+    {date:"2026-07-24", w:276.7, bf:null},
+    {date:"2026-07-27", w:279.8, bf:40.5},
+    {date:"2026-08-05", w:277.1, bf:40.2},
+    {date:"2026-08-06", w:276.5, bf:40.1},
+    {date:"2026-08-07", w:274.5, bf:39.9}
+  ];
+
+  // ── diagnostics (silent buffer; failures only hit console) ─
+  var DIAG = { stages:[], t0:Date.now() };
+  window.__orbitDiag = DIAG;
+  function stage(name, ok, detail){
+    DIAG.stages.push({stage:name, ok:!!ok, ms:Date.now()-DIAG.t0, detail:detail});
+    if(!ok) console.error("[orbit] "+name+" FAIL", detail);
+    return ok;
+  }
+  function assertLog(name, arr){
+    if(!Array.isArray(arr)) return stage(name,false,{expected:"array",got:typeof arr});
+    var bad = arr.filter(function(e){
+      return !e || typeof e.date!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(e.date)
+        || typeof e.w!=="number" || !isFinite(e.w) || e.w<100 || e.w>500
+        || (e.bf!=null && (typeof e.bf!=="number" || !isFinite(e.bf) || e.bf<3 || e.bf>70));
+    });
+    if(bad.length) return stage(name,false,{expected:"{date:YYYY-MM-DD,w:100-500,bf:3-70|null}",got:bad.slice(0,3),badCount:bad.length});
+    return stage(name,true,{rows:arr.length, first:arr[0]&&arr[0].date, last:arr[arr.length-1]&&arr[arr.length-1].date});
+  }
+
+  // ── helpers ────────────────────────────────────────────────
+  function parseD(s){ var p=s.split("-"); return new Date(+p[0], +p[1]-1, +p[2]); }
+  function dayOf(s){ return Math.round((parseD(s)-START)/864e5); }
+  function dayToDate(d){ return new Date(START.getTime()+d*864e5); }
+  function proj(day){ return PLATEAU + DELTA*Math.exp(-(day/7)/TAU_WK); }
+  function r1(n){ return Math.round(n*10)/10; }
+  function fmtD(s){
+    var d=parseD(s);
+    return d.toLocaleDateString("en-US",{month:"short",day:"numeric"}) + (d.getFullYear()!==2026?" '"+String(d.getFullYear()).slice(2):"");
+  }
+  function bmi(w){ return 703*w/(HEIGHT_IN*HEIGHT_IN); }
+  function bmiClass(b){
+    if(b>=40) return "class III";
+    if(b>=35) return "class II";
+    if(b>=30) return "class I";
+    if(b>=25) return "overweight";
+    return "normal";
+  }
+
+  // ── ATM-style input: digits shift left, decimal is fixed ───
+  function atmValue(el){ return parseInt(el.dataset.digits||"0",10)/10; }
+  function atmRender(el){
+    var d = el.dataset.digits||"";
+    var n = parseInt(d||"0",10)/10;
+    el.value = n.toFixed(1);
+    el.classList.toggle("empty", d==="");
+  }
+  function atmClear(el){ el.dataset.digits=""; atmRender(el); }
+  function wireATM(el, maxDigits){
+    el.dataset.digits = "";
+    atmRender(el);
+    el.addEventListener("keydown", function(ev){
+      if(ev.metaKey||ev.ctrlKey) return;
+      var k = ev.key;
+      if(k>="0"&&k<="9"){
+        ev.preventDefault();
+        var d = el.dataset.digits||"";
+        if(d.length>=maxDigits) return;
+        if(d===""&&k==="0") return;              // no leading zero pile-up
+        el.dataset.digits = d+k;
+        atmRender(el);
+      } else if(k==="Backspace"){
+        ev.preventDefault();
+        el.dataset.digits = (el.dataset.digits||"").slice(0,-1);
+        atmRender(el);
+      } else if(k==="Delete"||k==="Escape"){
+        ev.preventDefault(); atmClear(el);
+      } else if(k.length===1){
+        ev.preventDefault();                     // block ., letters, everything else
+      }
+    });
+    // iOS numeric keypads can fire input events without keydown — reconcile from raw value
+    el.addEventListener("input", function(){
+      var digits = el.value.replace(/\D/g,"").replace(/^0+/,"").slice(0,maxDigits);
+      el.dataset.digits = digits;
+      atmRender(el);
+    });
+    el.addEventListener("focus", function(){ setTimeout(function(){ el.setSelectionRange(el.value.length, el.value.length); },0); });
+  }
+
+  // ── storage (localStorage — works on GitHub Pages) ─────────
+  var userEntries = [], memoryOnly = false;
+
+  function storageOK(){
+    try{
+      var k="orbit-probe";
+      window.localStorage.setItem(k,"1");
+      window.localStorage.removeItem(k);
+      return true;
+    }catch(err){ return false; }
+  }
+
+  function loadStore(){
+    if(!storageOK()){
+      memoryOnly = true;
+      stage("storage.load", true, {mode:"memory-only", reason:"localStorage unavailable (private browsing?)"});
+      return;
+    }
+    try{
+      var raw = window.localStorage.getItem(STORE_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      userEntries = Array.isArray(parsed) ? parsed : [];
+      assertLog("storage.parse", userEntries);
+      stage("storage.load", true, {mode:"localStorage", entries:userEntries.length});
+    }catch(err){
+      userEntries = [];
+      stage("storage.load", false, {expected:"JSON array", got:String(err), rawHead:String(window.localStorage.getItem(STORE_KEY)).slice(0,120)});
+    }
+  }
+
+  function saveStore(){
+    if(memoryOnly){ stage("storage.save", true, {mode:"memory-only", entries:userEntries.length}); return; }
+    try{
+      window.localStorage.setItem(STORE_KEY, JSON.stringify(userEntries));
+      stage("storage.save", true, {entries:userEntries.length});
+    }catch(err){
+      memoryOnly = true;
+      stage("storage.save", false, {expected:"write ok", got:String(err), entries:userEntries.length});
+    }
+  }
+
+  function saveBaseline(log){
+    if(memoryOnly) return;
+    try{
+      var snap = {ts:new Date().toISOString(), rows:log.length, last:log[log.length-1]||null, seedRows:SEED.length};
+      window.localStorage.setItem(BASE_KEY, JSON.stringify(snap));
+    }catch(err){}
+  }
+
+  // ── merged log ─────────────────────────────────────────────
+  function mergedLog(){
+    var byDate = {};
+    SEED.forEach(function(e){ byDate[e.date] = {date:e.date, w:e.w, bf:e.bf, seed:true}; });
+    userEntries.forEach(function(e){ byDate[e.date] = {date:e.date, w:e.w, bf:(e.bf==null?null:e.bf), seed:false}; });
+    var out = Object.keys(byDate).map(function(k){ return byDate[k]; });
+    out.sort(function(a,b){ return parseD(a.date)-parseD(b.date); });
+    assertLog("merge", out);
+    return out;
+  }
+
+  function bfPoints(log){ return log.filter(function(e){ return e.bf!=null; }); }
+
+  // ── readout ────────────────────────────────────────────────
+  function renderReadout(log){
+    var last = log[log.length-1];
+    var lost = PEAK - last.w;
+    var pct  = lost/PEAK*100;
+    var pDay = proj(dayOf(last.date));
+    var vs   = pDay - last.w;
+    var b    = bmi(last.w);
+
+    document.getElementById("readout").innerHTML =
+      '<div class="big"><span class="lbl">Current</span><span class="val">'+last.w.toFixed(1)+'</span><span class="sub">lb · '+fmtD(last.date)+'</span></div>'
+    + '<div class="big"><span class="lbl">Lost</span><span class="val sm pos">'+lost.toFixed(1)+' lb</span><span class="sub">'+pct.toFixed(1)+'% of peak '+PEAK.toFixed(0)+'</span></div>'
+    + '<div class="big"><span class="lbl">vs. projection</span><span class="val sm '+(vs>=0?'pos':'neg')+'">'+(vs>=0?'−':'+')+Math.abs(vs).toFixed(1)+' lb</span><span class="sub">curve says '+pDay.toFixed(1)+'</span></div>'
+    + '<div class="big"><span class="lbl">BMI</span><span class="val sm">'+b.toFixed(1)+'</span><span class="sub">'+bmiClass(b)+'</span></div>'
+    + '<div class="big"><span class="lbl">To target</span><span class="val sm">'+(last.w-TARGET).toFixed(1)+' lb</span><span class="sub">'+TARGET+' lb goal</span></div>';
+    stage("render.readout", true, {date:last.date, w:last.w});
+  }
+
+  // ── charts ─────────────────────────────────────────────────
+  var wChart=null, cChart=null;
+  var GRID="#252d31", TICK="#7c888d";
+
+  function xScale(maxDay){
+    return {
+      type:"linear", min:0, max:maxDay,
+      grid:{color:GRID, drawTicks:false},
+      border:{color:GRID},
+      ticks:{
+        color:TICK, font:{size:10, family:"ui-monospace,Menlo,monospace"},
+        maxRotation:0, autoSkip:true, maxTicksLimit:9,
+        callback:function(v){
+          var d=dayToDate(v);
+          return d.toLocaleDateString("en-US",{month:"short"}) + (d.getMonth()===0?" '"+String(d.getFullYear()).slice(2):"");
+        }
+      }
+    };
+  }
+
+  function drawWeight(log){
+    try{
+      var pts = log.map(function(e){ return {x:dayOf(e.date), y:e.w}; });
+      var lastDay = pts[pts.length-1].x;
+      var maxDay = Math.min(PROJ_DAYS, lastDay+150);
+      var pline=[], d;
+      for(d=0; d<=maxDay; d+=5) pline.push({x:d, y:r1(proj(d))});
+
+      if(wChart) wChart.destroy();
+      wChart = new Chart(document.getElementById("wChart"), {
+        type:"line",
+        data:{ datasets:[
+          {label:"Projection", data:pline, parsing:false, borderColor:"#54666e", borderWidth:1.5, borderDash:[5,4], pointRadius:0, tension:.3},
+          {label:"Target "+TARGET+" lb", data:[{x:0,y:TARGET},{x:maxDay,y:TARGET}], parsing:false, borderColor:"#7d6bd6", borderWidth:1, borderDash:[2,4], pointRadius:0},
+          {label:"Actual", data:pts, parsing:false, borderColor:"#35e0a1", backgroundColor:"#35e0a1", borderWidth:2.2, pointRadius:3, pointHoverRadius:5, tension:.25}
+        ]},
+        options:{
+          responsive:true, maintainAspectRatio:false,
+          interaction:{mode:"nearest", intersect:false},
+          scales:{
+            x:xScale(maxDay),
+            y:{min:220, max:315, grid:{color:GRID, drawTicks:false}, border:{color:GRID},
+               ticks:{color:TICK, font:{size:10, family:"ui-monospace,Menlo,monospace"}, callback:function(v){return v+" lb";}}}
+          },
+          plugins:{
+            legend:{labels:{color:"#98a4a9", boxWidth:12, boxHeight:2, font:{size:11}, usePointStyle:false}},
+            tooltip:{backgroundColor:"#1b2124", borderColor:GRID, borderWidth:1, titleColor:"#e9eef0", bodyColor:"#98a4a9", padding:10,
+              callbacks:{
+                title:function(items){ return dayToDate(items[0].parsed.x).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}); },
+                label:function(i){ return i.dataset.label+": "+i.parsed.y.toFixed(1)+" lb"; }
+              }}
+          }
+        }
+      });
+      stage("render.weightChart", true, {points:pts.length, projPoints:pline.length});
+    }catch(err){
+      stage("render.weightChart", false, {expected:"chart drawn", got:String(err), rows:log.length});
+    }
+  }
+
+  function drawComp(log){
+    try{
+      var pts = bfPoints(log);
+      var fat = pts.map(function(e){ return {x:dayOf(e.date), y:r1(e.w*e.bf/100)}; });
+      var lean= pts.map(function(e){ return {x:dayOf(e.date), y:r1(e.w-e.w*e.bf/100)}; });
+      var maxDay = pts.length ? dayOf(pts[pts.length-1].date)+10 : 30;
+
+      if(cChart) cChart.destroy();
+      cChart = new Chart(document.getElementById("cChart"), {
+        type:"line",
+        data:{ datasets:[
+          {label:"Fat mass", data:fat, parsing:false, borderColor:"#f0a53c", backgroundColor:"#f0a53c", borderWidth:2, pointRadius:3, tension:.25},
+          {label:"Lean mass", data:lean, parsing:false, borderColor:"#6fb6ff", backgroundColor:"#6fb6ff", borderWidth:2, pointRadius:3, tension:.25}
+        ]},
+        options:{
+          responsive:true, maintainAspectRatio:false,
+          interaction:{mode:"nearest", intersect:false},
+          scales:{
+            x:xScale(maxDay),
+            y:{grid:{color:GRID, drawTicks:false}, border:{color:GRID},
+               ticks:{color:TICK, font:{size:10, family:"ui-monospace,Menlo,monospace"}, callback:function(v){return v+" lb";}}}
+          },
+          plugins:{
+            legend:{labels:{color:"#98a4a9", boxWidth:12, boxHeight:2, font:{size:11}}},
+            tooltip:{backgroundColor:"#1b2124", borderColor:GRID, borderWidth:1, titleColor:"#e9eef0", bodyColor:"#98a4a9", padding:10,
+              callbacks:{
+                title:function(items){ return dayToDate(items[0].parsed.x).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}); },
+                label:function(i){ return i.dataset.label+": "+i.parsed.y.toFixed(1)+" lb"; }
+              }}
+          }
+        }
+      });
+      stage("render.compChart", true, {bfPoints:pts.length});
+    }catch(err){
+      stage("render.compChart", false, {expected:"chart drawn", got:String(err), bfRows:bfPoints(log).length});
+    }
+  }
+
+  // ── cards ──────────────────────────────────────────────────
+  function paceLbWk(log, days){
+    var last = log[log.length-1], cutoff = dayOf(last.date)-days, ref=null, i;
+    for(i=log.length-1;i>=0;i--){ if(dayOf(log[i].date)<=cutoff){ ref=log[i]; break; } }
+    if(!ref) ref = log[0];
+    var span = dayOf(last.date)-dayOf(ref.date);
+    if(span<=0) return null;
+    return (ref.w-last.w)/(span/7);
+  }
+
+  function renderCards(log){
+    var last = log[log.length-1];
+    var bfs  = bfPoints(log);
+    var html = "";
+
+    var p28 = paceLbWk(log,28), pAll = paceLbWk(log,9999);
+    html += '<div class="card"><div class="k">Pace · last 4 wk</div><div class="v">'
+          + (p28==null?"—":p28.toFixed(2)+" lb/wk")+'</div><div class="n">Whole run averages '
+          + (pAll==null?"—":pAll.toFixed(2)+" lb/wk")+'. Slowing is the shape of the curve, not a stall.</div></div>';
+
+    if(bfs.length>=2){
+      var a=bfs[0], z=bfs[bfs.length-1];
+      var leanA=a.w-a.w*a.bf/100, leanZ=z.w-z.w*z.bf/100;
+      var dW=a.w-z.w, dLean=leanA-leanZ;
+      var share = dW>0 ? dLean/dW*100 : 0;
+      var flag = share>30;
+      html += '<div class="card'+(flag?' flag':'')+'"><div class="k">Lean share of loss</div><div class="v">'
+            + share.toFixed(0)+'%</div><div class="n">'+dLean.toFixed(1)+' lb lean of '+dW.toFixed(1)
+            + ' lb total since '+fmtD(a.date)+'. Trial average is ~25%. '
+            + (flag?'Protein and resistance work are the levers.':'Holding in a good band.')+'</div></div>';
+
+      html += '<div class="card"><div class="k">Fat mass</div><div class="v">'+(z.w*z.bf/100).toFixed(1)
+            + ' lb</div><div class="n">Down '+(a.w*a.bf/100 - z.w*z.bf/100).toFixed(1)+' lb since '+fmtD(a.date)
+            + '. Body fat '+a.bf.toFixed(1)+'% → '+z.bf.toFixed(1)+'%.</div></div>';
+
+      html += '<div class="card"><div class="k">Lean mass</div><div class="v">'+leanZ.toFixed(1)
+            + ' lb</div><div class="n">Bioimpedance lean includes glycogen and water. Read it monthly, not daily.</div></div>';
+    }
+
+    var toGo = last.w-TARGET;
+    var wks  = (p28 && p28>0) ? toGo/p28 : null;
+    var eta  = wks ? new Date(parseD(last.date).getTime()+wks*7*864e5) : null;
+    html += '<div class="card"><div class="k">Target ETA</div><div class="v">'
+          + (eta?eta.toLocaleDateString("en-US",{month:"short",year:"numeric"}):"—")+'</div><div class="n">'
+          + toGo.toFixed(1)+' lb to '+TARGET+' at the current 4-week pace. The curve flattens near '+PLATEAU+', so treat this as optimistic.</div></div>';
+
+    document.getElementById("cards").innerHTML = html;
+    stage("render.cards", true, {bfRows:bfs.length});
+  }
+
+  // ── table ──────────────────────────────────────────────────
+  function renderTable(log){
+    var t = document.getElementById("logTable");
+    var rows = '<tr><th>Date</th><th>Weight</th><th>BF %</th><th>Fat</th><th>Lean</th><th>BMI</th><th>vs proj</th><th></th></tr>';
+    log.slice().reverse().forEach(function(e){
+      var fat = e.bf==null?null:e.w*e.bf/100;
+      var vs  = proj(dayOf(e.date))-e.w;
+      rows += '<tr>'
+        + '<td>'+fmtD(e.date)+'</td>'
+        + '<td class="w">'+e.w.toFixed(1)+'</td>'
+        + '<td>'+(e.bf==null?"—":e.bf.toFixed(1))+'</td>'
+        + '<td>'+(fat==null?"—":fat.toFixed(1))+'</td>'
+        + '<td>'+(fat==null?"—":(e.w-fat).toFixed(1))+'</td>'
+        + '<td>'+bmi(e.w).toFixed(1)+'</td>'
+        + '<td class="'+(vs>=0?'pos':'neg')+'">'+(vs>=0?'−':'+')+Math.abs(vs).toFixed(1)+'</td>'
+        + '<td>'+(e.seed?'':'<button class="del" data-date="'+e.date+'" aria-label="Delete reading">del</button>')+'</td>'
+        + '</tr>';
+    });
+    t.innerHTML = rows;
+    Array.prototype.forEach.call(t.querySelectorAll(".del"), function(btn){
+      btn.addEventListener("click", function(){
+        var d = btn.getAttribute("data-date");
+        userEntries = userEntries.filter(function(e){ return e.date!==d; });
+        saveStore(); renderAll();
+      });
+    });
+    stage("render.table", true, {rows:log.length});
+  }
+
+  // ── form + import/export ───────────────────────────────────
+  function wireForm(){
+    var note = document.getElementById("formNote");
+    var io   = document.getElementById("ioBox");
+    var wEl  = document.getElementById("fW");
+    var bfEl = document.getElementById("fBF");
+
+    wireATM(wEl, 4);    // up to 999.9
+    wireATM(bfEl, 3);   // up to 99.9
+
+    document.getElementById("fAdd").addEventListener("click", function(){
+      var d  = document.getElementById("fDate").value;
+      var w  = atmValue(wEl);
+      var bf = (bfEl.dataset.digits||"")==="" ? null : atmValue(bfEl);
+      if(!d || w<100 || w>500){
+        note.textContent = "Needs a date and a weight between 100 and 500 lb.";
+        stage("form.validate", false, {expected:"date + w 100-500", got:{date:d, w:w}});
+        return;
+      }
+      if(bf!=null && (bf<3||bf>70)){
+        note.textContent = "Body fat % must be between 3 and 70 — clear it if the scale didn't report one.";
+        stage("form.validate", false, {expected:"bf 3-70 or blank", got:bf});
+        return;
+      }
+      stage("form.validate", true, {date:d, w:w, bf:bf});
+      userEntries = userEntries.filter(function(e){ return e.date!==d; });
+      userEntries.push({date:d, w:r1(w), bf:bf==null?null:r1(bf)});
+      saveStore();
+      note.textContent = memoryOnly
+        ? "Saved for this session only — storage is blocked, so it won't persist."
+        : "Saved. Same-date entries overwrite.";
+      atmClear(wEl); atmClear(bfEl);
+      renderAll();
+    });
+
+    document.getElementById("fExport").addEventListener("click", function(){
+      io.style.display = "block";
+      io.value = JSON.stringify(userEntries, null, 1);
+      io.select();
+      note.textContent = "Copy this out and keep it somewhere. Seed readings aren't included — they're baked into the file.";
+      stage("io.export", true, {entries:userEntries.length});
+    });
+
+    document.getElementById("fImport").addEventListener("click", function(){
+      if(io.style.display!=="block" || io.value.trim()===""){
+        io.style.display = "block";
+        io.value = "";
+        note.textContent = "Paste exported JSON here, then tap Import JSON again.";
+        io.focus();
+        return;
+      }
+      try{
+        var parsed = JSON.parse(io.value);
+        if(!assertLog("io.import", parsed)){
+          note.textContent = "That JSON didn't validate — some rows are out of range or malformed.";
+          return;
+        }
+        userEntries = parsed;
+        saveStore();
+        io.style.display = "none";
+        note.textContent = "Imported "+parsed.length+" readings.";
+        renderAll();
+      }catch(err){
+        stage("io.import", false, {expected:"valid JSON array", got:String(err), head:io.value.slice(0,120)});
+        note.textContent = "That isn't valid JSON.";
+      }
+    });
+  }
+
+  // ── boot ───────────────────────────────────────────────────
+  function renderAll(){
+    DIAG.t0 = Date.now();
+    var log = mergedLog();
+    if(!log.length){ console.error("[orbit] render aborted — expected >=1 reading, got 0"); return; }
+    renderReadout(log);
+    drawWeight(log);
+    drawComp(log);
+    renderCards(log);
+    renderTable(log);
+    saveBaseline(log);
+  }
+
+  assertLog("seed", SEED);
+  if(typeof Chart === "undefined"){
+    stage("boot.chartjs", false, {expected:"Chart.js 4.4.1 global", got:"undefined", note:"CDN blocked, offline, or CSP"});
+  } else {
+    stage("boot.chartjs", true, {version:Chart.version});
+  }
+  document.getElementById("fDate").value = new Date().toISOString().slice(0,10);
+  loadStore(); wireForm(); renderAll();
+})();
+</script>
+</body>
+</html>
